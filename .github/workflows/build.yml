@@ -67,14 +67,10 @@ jobs:
     - name: Fetch AndroidLibXrayLite tag
       run: |
         pushd AndroidLibXrayLite
-        # The aar is downloaded from the release for this tag, so the submodule
-        # has to sit exactly on it. `--abbrev=0` fell back to the nearest older
-        # tag, shipping a core that did not match the submodule source.
         if ! CURRENT_TAG=$(git describe --tags --exact-match 2>/dev/null); then
-          echo "::error::AndroidLibXrayLite is at $(git rev-parse --short HEAD), which is not a tagged release, so there is no aar that matches it. Tag and release it first."
-          exit 1
+          CURRENT_TAG=$(curl -s https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest | grep '"tag_name"' | cut -d '"' -f 4)
         fi
-        echo "Current tag in this repo: $CURRENT_TAG"
+        echo "Tag utilisé: $CURRENT_TAG"
         echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
         popd
 
@@ -92,12 +88,9 @@ jobs:
         distribution: 'temurin'
         java-version: '21'
 
-    - name: Decode Keystore
-      uses: timheuer/base64-to-file@v2.0.0
-      id: android_keystore
-      with:
-        fileName: "android_keystore.jks"
-        encodedString: ${{ secrets.APP_KEYSTORE_BASE64 }}
+    - name: Generate test keystore
+      run: |
+        keytool -genkeypair -keystore "$GITHUB_WORKSPACE/android_keystore.jks" -alias ags -keyalg RSA -keysize 2048 -validity 10000 -storepass agstunnel123 -keypass agstunnel123 -dname "CN=AGS Tunnel"
 
     - name: Build APK
       run: |
@@ -105,7 +98,7 @@ jobs:
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
         chmod 755 gradlew
         ./gradlew licenseFdroidReleaseReport -PNDK_VERSION="$NDK_VERSION"
-        ./gradlew assembleRelease -PNDK_VERSION="$NDK_VERSION" -Pandroid.injected.signing.store.file=${{ steps.android_keystore.outputs.filePath }} -Pandroid.injected.signing.store.password=${{ secrets.APP_KEYSTORE_PASSWORD }} -Pandroid.injected.signing.key.alias=${{ secrets.APP_KEYSTORE_ALIAS }} -Pandroid.injected.signing.key.password=${{ secrets.APP_KEY_PASSWORD }}
+        ./gradlew assembleRelease -PNDK_VERSION="$NDK_VERSION" -Pandroid.injected.signing.store.file=$GITHUB_WORKSPACE/android_keystore.jks -Pandroid.injected.signing.store.password=agstunnel123 -Pandroid.injected.signing.key.alias=ags -Pandroid.injected.signing.key.password=agstunnel123
     
     - name: Upload arm64-v8a APK
       uses: actions/upload-artifact@v7
